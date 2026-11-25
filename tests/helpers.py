@@ -1,0 +1,59 @@
+"""Shared test helpers: saved HTML fixtures, a fake fetcher and HTML builders."""
+
+import re
+from pathlib import Path
+
+from pipeline.scraping.fetch import FetchError
+
+FIXTURES = Path(__file__).parent / "fixtures" / "books"
+
+
+def read_fixture(name: str) -> str:
+    return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+class FakeFetcher:
+    """Serves pages from a dict; unknown URLs raise FetchError like a 404 would."""
+
+    def __init__(self, pages: dict[str, str]):
+        self.pages = pages
+        self.calls: list[str] = []
+
+    def get(self, url: str) -> str:
+        self.calls.append(url)
+        if url not in self.pages:
+            raise FetchError(f"404 for {url}")
+        return self.pages[url]
+
+
+def make_detail_html(
+    upc,
+    title,
+    price="51.77",
+    stock=22,
+    rating_word="Three",
+    category="Poetry",
+    description=True,
+) -> str:
+    html = read_fixture("detail-light-in-the-attic.html")
+    html = html.replace("a897fe39b1053632", upc)
+    html = html.replace("A Light in the Attic", title)
+    html = html.replace("£51.77", f"£{price}")
+    html = html.replace("star-rating Three", f"star-rating {rating_word}")
+    html = html.replace(">Poetry<", f">{category}<")
+    if stock == 0:
+        html = html.replace("In stock (22 available)", "Out of stock")
+    else:
+        html = html.replace("(22 available)", f"({stock} available)")
+    if not description:
+        html = re.sub(r'<div id="product_description".*?</div>\s*<p>.*?</p>', "", html, flags=re.S)
+    return html
+
+
+def make_listing_html(detail_hrefs: list[str], next_href: str | None) -> str:
+    pods = "".join(
+        f'<article class="product_pod"><h3><a href="{href}">book</a></h3></article>'
+        for href in detail_hrefs
+    )
+    pager = f'<ul class="pager"><li class="next"><a href="{next_href}">next</a></li></ul>'
+    return f"<html><body>{pods}{pager if next_href else ''}</body></html>"
