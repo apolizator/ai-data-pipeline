@@ -275,3 +275,16 @@ def export(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     typer.echo(f"Wrote {len(rows)} rows to {path}")
+
+
+@app.command()
+def serve(
+    host: Annotated[str, typer.Option("--host", help="Use 0.0.0.0 inside Docker.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option("--port")] = 8000,
+) -> None:
+    """Run the REST API (docs at /docs)."""
+    import uvicorn
+
+    from pipeline.api.app import create_app
+
+    uvicorn.run(create_app(get_settings()), host=host, port=port)

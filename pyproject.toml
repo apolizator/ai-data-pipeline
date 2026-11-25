@@ -8,6 +8,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
     "beautifulsoup4>=4.15.0",
+    "fastapi>=0.165.0",
     "httpx>=0.28.1",
     "langchain-anthropic>=1.7.12",
     "langchain-chroma>=1.2.0",
@@ -21,9 +22,11 @@ dependencies = [
     "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
+    "python-multipart>=0.0.34",
     "rank-bm25>=0.2.2",
     "sqlalchemy>=2.1.9",
     "typer>=0.29.2",
+    "uvicorn[standard]>=0.54.0",
 ]
 
 [project.scripts]
