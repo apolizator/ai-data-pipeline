@@ -8,6 +8,7 @@ import typer
 from sqlalchemy.orm import Session
 
 from pipeline.catalog.changes import ChangeRecord, perturb_records
+from pipeline.catalog.search import list_categories, parse_query, search_books
 from pipeline.catalog.store import apply_run, load_current_records
 from pipeline.config import Settings, get_settings
 from pipeline.db.session import open_db
@@ -164,3 +165,21 @@ def eval_extraction() -> None:
             exact += 1
             typer.echo(f"{expected.invoice_number}: exact")
     typer.echo(f"{exact}/{len(fixtures)} invoices extracted exactly")
+
+
+@app.command()
+def search(
+    query: Annotated[str, typer.Argument(help='For example: "poetry under 20 with 4+ stars".')],
+) -> None:
+    """Search the scraped catalog with a plain-English request."""
+    settings = get_settings()
+    llm = _llm_or_exit(settings)
+    with open_db(settings)() as session:
+        filters = parse_query(query, llm, list_categories(session))
+        books = search_books(session, filters)
+    if not books:
+        typer.echo("No books match.")
+    for book in books:
+        typer.echo(f"£{book.price}  {'★' * book.rating}  {book.title} ({book.category})")
+    used = filters.model_dump(exclude_none=True)
+    typer.echo("Filters: " + (", ".join(f"{k}={v}" for k, v in used.items()) or "none"))
