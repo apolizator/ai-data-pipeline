@@ -1,0 +1,50 @@
+# docker compose up -d                      -> API on http://localhost:8000/docs + daily scheduler
+# docker compose --profile telegram up -d   -> also the Telegram bot (needs TELEGRAM_* in .env)
+
+x-app: &app
+  build: .
+  image: ai-data-pipeline
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DATABASE_URL: postgresql+psycopg://pipeline:pipeline@postgres:5432/pipeline
+  volumes:
+    - appdata:/app/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pipeline
+      POSTGRES_PASSWORD: pipeline
+      POSTGRES_DB: pipeline
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pipeline"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  api:
+    <<: *app
+    ports:
+      - "8000:8000"
+
+  scheduler:
+    <<: *app
+    command: pipeline schedule --run-now
+
+  bot:
+    <<: *app
+    command: pipeline bot
+    profiles: ["telegram"]
+
+volumes:
+  pgdata:
+  appdata:
