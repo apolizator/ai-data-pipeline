@@ -16,7 +16,10 @@ from pipeline.extraction.pdf import InvalidPDFError, NoTextLayerError
 from pipeline.extraction.schemas import InvoiceData
 from pipeline.extraction.service import compare_invoices, extract_invoice, process_invoice
 from pipeline.llm.base import ConfigError, LLMClient, LLMUnavailableError
-from pipeline.llm.factory import get_llm
+from pipeline.llm.factory import get_embeddings, get_llm
+from pipeline.rag.answer import answer_question
+from pipeline.rag.chunks import load_chunks
+from pipeline.rag.retrievers import VectorRetriever, build_retriever, collection_name
 from pipeline.scraping.books import scrape_books
 from pipeline.scraping.fetch import PoliteFetcher
 
@@ -183,3 +186,42 @@ def search(
         typer.echo(f"£{book.price}  {'★' * book.rating}  {book.title} ({book.category})")
     used = filters.model_dump(exclude_none=True)
     typer.echo("Filters: " + (", ".join(f"{k}={v}" for k, v in used.items()) or "none"))
+
+
+@app.command()
+def ingest() -> None:
+    """Index the handbook PDFs for question answering."""
+    settings = get_settings()
+    try:
+        embeddings = get_embeddings(settings)
+    except ConfigError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(1) from exc
+    chunks = load_chunks(settings.handbook_dir)
+    if embeddings is None:
+        typer.echo(f"Keyword mode (no embeddings): {len(chunks)} chunks ready.")
+        return
+    name = collection_name(settings)
+    count = VectorRetriever(embeddings, settings.data_dir / "chroma", name).index(chunks)
+    typer.echo(f"Indexed {count} chunks into Chroma collection {name}.")
+
+
+@app.command()
+def ask(
+    question: Annotated[str, typer.Argument(help="A question about the handbook.")],
+) -> None:
+    """Answer a question from the handbook, with sources."""
+    settings = get_settings()
+    llm = _llm_or_exit(settings)
+    try:
+        retriever = build_retriever(settings)
+    except ConfigError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(1) from exc
+    answer = answer_question(question, retriever, llm)
+    typer.echo(answer.answer)
+    if answer.sources:
+        typer.echo("Sources:")
+        for source in answer.sources:
+            typer.echo(f"- {source.source} p.{source.page}")
+    typer.echo(f"(mode: {answer.mode})")
