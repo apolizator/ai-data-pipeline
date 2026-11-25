@@ -40,3 +40,22 @@ def session(session_factory):
 def cli_env(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     return tmp_path
+
+
+class StubLLM:
+    """An LLMClient that returns canned answers and records every call."""
+
+    supports_generation = True
+
+    def __init__(self, extract_result=None, complete_result=""):
+        self.extract_result = extract_result
+        self.complete_result = complete_result
+        self.calls: list[dict] = []
+
+    def extract(self, text, schema, instructions):
+        self.calls.append({"text": text, "schema": schema, "instructions": instructions})
+        return self.extract_result
+
+    def complete(self, system, user):
+        self.calls.append({"system": system, "user": user})
+        return self.complete_result
