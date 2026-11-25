@@ -1,0 +1,13 @@
+{
+  "vendor_name": "Inkwell Stationery Co",
+  "invoice_number": "INV-2026-0102",
+  "invoice_date": "2026-01-19",
+  "currency": "GBP",
+  "line_items": [
+    {"description": "Bookmarks, pack of 100", "quantity": 3, "unit_price": 7.5, "amount": 22.5},
+    {"description": "Gift wrap roll, 50 m", "quantity": 2, "unit_price": 14.0, "amount": 28.0}
+  ],
+  "subtotal": 50.5,
+  "tax": 10.1,
+  "total": 60.6
+}

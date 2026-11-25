@@ -4,14 +4,25 @@ import re
 from decimal import Decimal
 from pathlib import Path
 
+import pdfplumber
+
 from pipeline.scraping.books import BookRecord
 from pipeline.scraping.fetch import FetchError
 
+ROOT = Path(__file__).parent.parent
 FIXTURES = Path(__file__).parent / "fixtures" / "books"
+EXPECTED = ROOT / "sample_data" / "invoices" / "expected"
+INVOICES = ROOT / "sample_data" / "invoices"
+HANDBOOK = ROOT / "sample_data" / "handbook"
 
 
 def read_fixture(name: str) -> str:
     return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+def pdf_text(path: Path) -> str:
+    with pdfplumber.open(path) as pdf:
+        return "\n".join(page.extract_text() or "" for page in pdf.pages)
 
 
 def rec(upc, price="10.00", stock=5, title=None, category="Poetry", rating=3) -> BookRecord:

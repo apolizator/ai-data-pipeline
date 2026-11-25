@@ -1,0 +1,13 @@
+{
+  "vendor_name": "Northline Freight Ltd",
+  "invoice_number": "INV-2026-0103",
+  "invoice_date": "2026-02-02",
+  "currency": "GBP",
+  "line_items": [
+    {"description": "Pallet delivery, Bristol depot to Harbor Lane Books", "quantity": 1, "unit_price": 85.0, "amount": 85.0},
+    {"description": "Tail-lift surcharge", "quantity": 1, "unit_price": 12.0, "amount": 12.0}
+  ],
+  "subtotal": 97.0,
+  "tax": 19.4,
+  "total": 116.4
+}

@@ -1,0 +1,13 @@
+{
+  "vendor_name": "Paperleaf Book Distribution Ltd",
+  "invoice_number": "INV-2026-0104",
+  "invoice_date": "2026-02-09",
+  "currency": "GBP",
+  "line_items": [
+    {"description": "The Lighthouse Keeper's Daughter", "quantity": 5, "unit_price": 7.2, "amount": 36.0},
+    {"description": "Short Walks on the Coast", "quantity": 8, "unit_price": 5.95, "amount": 47.6}
+  ],
+  "subtotal": 83.6,
+  "tax": 0.0,
+  "total": 84.6
+}

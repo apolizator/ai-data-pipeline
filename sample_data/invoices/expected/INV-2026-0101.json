@@ -1,0 +1,14 @@
+{
+  "vendor_name": "Paperleaf Book Distribution Ltd",
+  "invoice_number": "INV-2026-0101",
+  "invoice_date": "2026-01-12",
+  "currency": "GBP",
+  "line_items": [
+    {"description": "The Silent Harbor (paperback)", "quantity": 10, "unit_price": 6.5, "amount": 65.0},
+    {"description": "Maps of Quiet Places (hardback)", "quantity": 4, "unit_price": 12.25, "amount": 49.0},
+    {"description": "A Year of Small Gardens", "quantity": 6, "unit_price": 8.4, "amount": 50.4}
+  ],
+  "subtotal": 164.4,
+  "tax": 0.0,
+  "total": 164.4
+}
