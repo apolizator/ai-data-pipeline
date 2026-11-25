@@ -1,8 +1,10 @@
 """Shared test helpers: saved HTML fixtures, a fake fetcher and HTML builders."""
 
 import re
+from decimal import Decimal
 from pathlib import Path
 
+from pipeline.scraping.books import BookRecord
 from pipeline.scraping.fetch import FetchError
 
 FIXTURES = Path(__file__).parent / "fixtures" / "books"
@@ -10,6 +12,20 @@ FIXTURES = Path(__file__).parent / "fixtures" / "books"
 
 def read_fixture(name: str) -> str:
     return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+def rec(upc, price="10.00", stock=5, title=None, category="Poetry", rating=3) -> BookRecord:
+    return BookRecord(
+        upc=upc,
+        title=title or f"Book {upc}",
+        category=category,
+        rating=rating,
+        price=Decimal(price),
+        stock_count=stock,
+        in_stock=stock > 0,
+        description="",
+        url=f"https://books.toscrape.com/catalogue/{upc}/index.html",
+    )
 
 
 class FakeFetcher:
