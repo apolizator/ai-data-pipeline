@@ -1,7 +1,7 @@
 """Save a catalog run (books, snapshots, changes) and read the catalog back."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,6 +17,7 @@ class RunResult:
     items: int
     complete: bool
     changes: list[ChangeRecord]
+    errors: list[str] = field(default_factory=list)  # detail pages that failed to load
 
 
 def _snap(record: BookRecord) -> Snap:

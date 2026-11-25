@@ -4,11 +4,11 @@ import logging
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import urljoin
 
 import typer
 from sqlalchemy.orm import Session
 
+from pipeline.bot.notifier import notifier_from_settings
 from pipeline.catalog.changes import ChangeRecord, perturb_records
 from pipeline.catalog.search import list_categories, parse_query, search_books
 from pipeline.catalog.store import apply_run, load_current_records
@@ -30,12 +30,10 @@ from pipeline.llm.factory import get_embeddings, get_llm
 from pipeline.rag.answer import answer_question
 from pipeline.rag.chunks import load_chunks
 from pipeline.rag.retrievers import VectorRetriever, build_retriever, collection_name
-from pipeline.scraping.books import scrape_books
+from pipeline.scheduler import notify_changes, run_scrape_job, start_scheduler, start_url
 from pipeline.scraping.fetch import PoliteFetcher
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
-
-SCRAPE_SOURCE = "books.toscrape.com"
 
 
 def configure_logging() -> None:
@@ -73,35 +71,49 @@ def _print_changes(changes: list[ChangeRecord], limit: int = 10) -> None:
         typer.echo(f"  ...and {len(changes) - limit} more")
 
 
+def _send_alert(notify: bool, settings: Settings, changes: list[ChangeRecord]) -> None:
+    if not notify:
+        return
+    notifier = notifier_from_settings(settings)
+    if notifier is None:
+        typer.echo("Telegram not configured; skipping alert")
+    elif not changes:
+        typer.echo("No changes; no alert sent.")
+    elif notify_changes(notifier, changes):
+        typer.echo("Alert sent to Telegram.")
+    else:
+        typer.echo("The Telegram alert could not be sent (see the log).")
+
+
 @app.command()
 def scrape(
     max_pages: int | None = typer.Option(
         None, "--max-pages", min=1, help="Stop after this many listing pages (20 books each)."
     ),
+    notify: bool = typer.Option(False, "--notify", help="Send the changes to Telegram."),
 ) -> None:
     """Scrape books.toscrape.com and record price and stock changes."""
     settings = get_settings()
     fetcher = PoliteFetcher(settings.scrape_user_agent, settings.scrape_delay_seconds)
-    start_url = urljoin(settings.scrape_base_url, "catalogue/page-1.html")
 
     def progress(done: int) -> None:
         if done % 50 == 0:
             typer.echo(f"  {done} books...")
 
-    result = scrape_books(fetcher, start_url, max_pages=max_pages, progress=progress)
-    with open_db(settings)() as session:
-        run = apply_run(session, result.records, SCRAPE_SOURCE, result.complete)
+    run = run_scrape_job(open_db(settings), fetcher, start_url(settings), None, max_pages, progress)
     status = "complete" if run.complete else "partial"
     typer.echo(f"Run #{run.run_id}: {run.items} books ({status}), {len(run.changes)} changes")
-    if result.errors:
-        typer.echo(f"  {len(result.errors)} book pages could not be fetched")
+    if run.errors:
+        typer.echo(f"  {len(run.errors)} book pages could not be fetched")
     _print_changes(run.changes)
+    _send_alert(notify, settings, run.changes)
 
 
 @app.command("simulate-changes")
 def simulate_changes(
     count: int = typer.Option(5, "--count", min=1, help="How many books to change."),
     seed: int | None = typer.Option(None, "--seed", help="Random seed, for repeatable demos."),
+    notify: bool = typer.Option(False, "--notify", help="Send the changes to Telegram."),
 ) -> None:
     """Demo only: change a few prices and stock levels to show change alerts."""
     settings = get_settings()
@@ -116,6 +128,7 @@ def simulate_changes(
         f"Simulated run #{run.run_id}: {len(run.changes)} changes (simulation, not real price data)"
     )
     _print_changes(run.changes)
+    _send_alert(notify, settings, run.changes)
 
 
 def _llm_or_exit(settings: Settings) -> LLMClient:
@@ -317,3 +330,12 @@ def bot() -> None:
     configure_logging()
     typer.echo("Bot is running (polling). Press Ctrl+C to stop.")
     build_application(settings).run_polling()
+
+
+@app.command()
+def schedule(
+    run_now: bool = typer.Option(False, "--run-now", help="Run one scrape right away first."),
+) -> None:
+    """Scrape every day at SCHEDULE_HOUR and send Telegram alerts for changes."""
+    configure_logging()
+    start_scheduler(get_settings(), run_now=run_now)
