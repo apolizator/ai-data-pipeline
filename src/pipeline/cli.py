@@ -1,5 +1,6 @@
 """Command-line entry point: `pipeline <command>`."""
 
+import logging
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -35,6 +36,15 @@ from pipeline.scraping.fetch import PoliteFetcher
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
 SCRAPE_SOURCE = "books.toscrape.com"
+
+
+def configure_logging() -> None:
+    """INFO logs for long-running commands, but never httpx request lines: Telegram API
+    URLs contain the bot token."""
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 @app.callback()
@@ -288,3 +298,22 @@ def serve(
     from pipeline.api.app import create_app
 
     uvicorn.run(create_app(get_settings()), host=host, port=port)
+
+
+@app.command()
+def bot() -> None:
+    """Run the Telegram bot (polling mode)."""
+    settings = get_settings()
+    if not settings.telegram_bot_token:
+        typer.echo("TELEGRAM_BOT_TOKEN is not set.")
+        raise typer.Exit(1)
+    if not settings.telegram_allowed_user_ids:
+        typer.echo(
+            "Warning: TELEGRAM_ALLOWED_USER_IDS is empty, so the bot refuses everyone. "
+            "Message the bot once to see your user id."
+        )
+    from pipeline.bot.app import build_application
+
+    configure_logging()
+    typer.echo("Bot is running (polling). Press Ctrl+C to stop.")
+    build_application(settings).run_polling()
