@@ -1,5 +1,6 @@
 """Command-line entry point: `pipeline <command>`."""
 
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urljoin
@@ -12,6 +13,14 @@ from pipeline.catalog.search import list_categories, parse_query, search_books
 from pipeline.catalog.store import apply_run, load_current_records
 from pipeline.config import Settings, get_settings
 from pipeline.db.session import open_db
+from pipeline.export.tables import (
+    BOOK_COLUMNS,
+    INVOICE_COLUMNS,
+    book_rows,
+    invoice_rows,
+    rows_to_csv,
+    rows_to_xlsx,
+)
 from pipeline.extraction.pdf import InvalidPDFError, NoTextLayerError
 from pipeline.extraction.schemas import InvoiceData
 from pipeline.extraction.service import compare_invoices, extract_invoice, process_invoice
@@ -225,3 +234,44 @@ def ask(
         for source in answer.sources:
             typer.echo(f"- {source.source} p.{source.page}")
     typer.echo(f"(mode: {answer.mode})")
+
+
+class Dataset(StrEnum):
+    books = "books"
+    invoices = "invoices"
+
+
+class ExportFormat(StrEnum):
+    csv = "csv"
+    xlsx = "xlsx"
+
+
+@app.command()
+def export(
+    dataset: Annotated[Dataset, typer.Argument(help="What to export.")],
+    fmt: Annotated[ExportFormat, typer.Option("--format", help="File format.")] = ExportFormat.csv,
+    out: Annotated[Path | None, typer.Option("--out", help="Output file path.")] = None,
+    query: Annotated[
+        str | None, typer.Option("--query", help='Books only, e.g. "poetry under 20".')
+    ] = None,
+) -> None:
+    """Export books or invoices to CSV or Excel."""
+    settings = get_settings()
+    with open_db(settings)() as session:
+        if dataset is Dataset.books:
+            filters = None
+            if query:
+                filters = parse_query(query, _llm_or_exit(settings), list_categories(session))
+            rows, columns, sheet = book_rows(session, filters), BOOK_COLUMNS, "Books"
+        else:
+            if query:
+                typer.echo("--query applies to books only; exporting all invoices.")
+            rows, columns, sheet = invoice_rows(session), INVOICE_COLUMNS, "Invoices"
+    if fmt is ExportFormat.csv:
+        data = rows_to_csv(rows, columns)
+    else:
+        data = rows_to_xlsx(rows, columns, sheet)
+    path = out or Path("exports") / f"{dataset.value}.{fmt.value}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    typer.echo(f"Wrote {len(rows)} rows to {path}")
