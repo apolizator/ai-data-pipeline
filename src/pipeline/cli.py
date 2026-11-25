@@ -1,13 +1,21 @@
 """Command-line entry point: `pipeline <command>`."""
 
+from pathlib import Path
+from typing import Annotated
 from urllib.parse import urljoin
 
 import typer
+from sqlalchemy.orm import Session
 
 from pipeline.catalog.changes import ChangeRecord, perturb_records
 from pipeline.catalog.store import apply_run, load_current_records
-from pipeline.config import get_settings
+from pipeline.config import Settings, get_settings
 from pipeline.db.session import open_db
+from pipeline.extraction.pdf import InvalidPDFError, NoTextLayerError
+from pipeline.extraction.schemas import InvoiceData
+from pipeline.extraction.service import compare_invoices, extract_invoice, process_invoice
+from pipeline.llm.base import ConfigError, LLMClient, LLMUnavailableError
+from pipeline.llm.factory import get_llm
 from pipeline.scraping.books import scrape_books
 from pipeline.scraping.fetch import PoliteFetcher
 
@@ -85,3 +93,74 @@ def simulate_changes(
         f"Simulated run #{run.run_id}: {len(run.changes)} changes (simulation, not real price data)"
     )
     _print_changes(run.changes)
+
+
+def _llm_or_exit(settings: Settings) -> LLMClient:
+    try:
+        return get_llm(settings)
+    except ConfigError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(1) from exc
+
+
+def _extract_line(session: Session, file: Path, llm: LLMClient, settings: Settings) -> str:
+    try:
+        invoice, created = process_invoice(
+            session, file.name, file.read_bytes(), llm, settings.invoice_fixtures_dir
+        )
+    except (InvalidPDFError, NoTextLayerError, LLMUnavailableError) as exc:
+        return f"{file.name}: {exc}"
+    except Exception as exc:  # one bad file must not stop a whole folder
+        session.rollback()
+        return f"{file.name}: extraction failed ({exc})"
+    if not created:
+        return f"{file.name}: already imported"
+    status = (
+        f"[NEEDS REVIEW: {'; '.join(invoice.review_reasons)}]" if invoice.needs_review else "[ok]"
+    )
+    return (
+        f"{file.name}: {invoice.vendor_name} {invoice.invoice_number} "
+        f"total {invoice.currency} {invoice.total} {status}"
+    )
+
+
+@app.command()
+def extract(
+    path: Annotated[
+        Path, typer.Argument(exists=True, help="A PDF file, or a folder of PDF files.")
+    ],
+) -> None:
+    """Extract invoice data from PDFs and store it."""
+    settings = get_settings()
+    llm = _llm_or_exit(settings)
+    files = sorted(path.glob("*.pdf")) if path.is_dir() else [path]
+    with open_db(settings)() as session:
+        for file in files:
+            typer.echo(_extract_line(session, file, llm, settings))
+
+
+@app.command("eval-extraction")
+def eval_extraction() -> None:
+    """Compare LLM extraction with the known answers for the sample invoices."""
+    settings = get_settings()
+    llm = _llm_or_exit(settings)
+    if not llm.supports_generation:
+        typer.echo("eval-extraction needs a real LLM (set LLM_PROVIDER and its API key).")
+        raise typer.Exit(1)
+    fixtures = sorted(settings.invoice_fixtures_dir.glob("*.json"))
+    exact = 0
+    for path in fixtures:
+        expected = InvoiceData.model_validate_json(path.read_text(encoding="utf-8"))
+        pdf = path.parent.parent / f"{expected.invoice_number}.pdf"
+        try:
+            result = extract_invoice(pdf.read_bytes(), llm, settings.invoice_fixtures_dir)
+        except Exception as exc:
+            typer.echo(f"{expected.invoice_number}: extraction failed ({exc})")
+            continue
+        problems = compare_invoices(expected, result.data)
+        if problems:
+            typer.echo(f"{expected.invoice_number}: {'; '.join(problems)}")
+        else:
+            exact += 1
+            typer.echo(f"{expected.invoice_number}: exact")
+    typer.echo(f"{exact}/{len(fixtures)} invoices extracted exactly")

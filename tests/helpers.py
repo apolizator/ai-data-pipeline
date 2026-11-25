@@ -25,6 +25,34 @@ def pdf_text(path: Path) -> str:
         return "\n".join(page.extract_text() or "" for page in pdf.pages)
 
 
+def make_text_pdf(text: str) -> bytes:
+    from fpdf import FPDF
+
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=12)
+    pdf.multi_cell(0, 8, text)
+    return bytes(pdf.output())
+
+
+def make_blank_pdf() -> bytes:
+    from fpdf import FPDF
+
+    pdf = FPDF()
+    pdf.add_page()
+    return bytes(pdf.output())
+
+
+def read_pdf(invoice_number: str) -> bytes:
+    return (INVOICES / f"{invoice_number}.pdf").read_bytes()
+
+
+def load_expected(invoice_number: str):
+    from pipeline.extraction.schemas import InvoiceData
+
+    return InvoiceData.model_validate_json((EXPECTED / f"{invoice_number}.json").read_text())
+
+
 def rec(upc, price="10.00", stock=5, title=None, category="Poetry", rating=3) -> BookRecord:
     return BookRecord(
         upc=upc,
