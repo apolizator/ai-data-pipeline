@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from pipeline.llm.base import LLMClient
-from pipeline.rag.retrievers import Retriever, ScoredChunk
+from pipeline.rag.retrievers import Retriever, ScoredChunk, tokenize
 
 NO_ANSWER_TEXT = "I don't know based on the provided documents."
 RAG_SYSTEM_PROMPT = (
@@ -49,12 +49,38 @@ def _extract(text: str) -> str:
     return cut + "…"
 
 
+def _best_covered(question: str, hits: list[ScoredChunk]) -> ScoredChunk | None:
+    """Offline mode: the hit containing the most question words, if it has most of them.
+
+    Sharing one word with a passage is not enough to call it an answer.
+    """
+    wanted = set(tokenize(question))
+
+    def covered(hit: ScoredChunk) -> int:
+        return len(wanted & set(tokenize(hit.chunk.text)))
+
+    best = max(hits, key=lambda hit: (covered(hit), hit.score))
+    return best if covered(best) * 2 > len(wanted) else None
+
+
+def _says_no_answer(reply: str) -> bool:
+    text = reply.replace("\u2019", "'").lower()
+    return (
+        "know based on the provided documents" in text
+        or text.startswith("i don't know")
+        or text.startswith("i do not know")
+    )
+
+
 def answer_question(question: str, retriever: Retriever, llm: LLMClient, k: int = 4) -> Answer:
     hits = retriever.retrieve(question, k=k)
     if not hits:
         return Answer(NO_ANSWER_TEXT, [], "no_answer")
     if not llm.supports_generation:
-        return Answer(_extract(hits[0].chunk.text), [_source(hits[0])], "extractive")
+        best = _best_covered(question, hits)
+        if best is None:
+            return Answer(NO_ANSWER_TEXT, [], "no_answer")
+        return Answer(_extract(best.chunk.text), [_source(best)], "extractive")
 
     passages = "\n\n".join(
         f"[{i}] ({hit.chunk.source}, page {hit.chunk.page})\n{hit.chunk.text}"
@@ -62,7 +88,7 @@ def answer_question(question: str, retriever: Retriever, llm: LLMClient, k: int 
     )
     user = f"Context:\n{passages}\n\nQuestion: {question}"
     reply = llm.complete(RAG_SYSTEM_PROMPT, user).strip()
-    if NO_ANSWER_TEXT.lower() in reply.lower():
+    if _says_no_answer(reply):
         return Answer(NO_ANSWER_TEXT, [], "no_answer")
     cited = []
     for number in re.findall(r"\[(\d+)\]", reply):

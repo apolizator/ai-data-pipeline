@@ -7,6 +7,7 @@ from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, Numer
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 Money = Numeric(12, 2)
+SIMULATED_SOURCE = "simulated"  # ScrapeRun.source of `pipeline simulate-changes`
 
 
 def utcnow() -> datetime:
@@ -68,6 +69,13 @@ class Change(Base):
     old_value: Mapped[str | None] = mapped_column(String(100))
     new_value: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    run: Mapped[ScrapeRun] = relationship()
+
+    @property
+    def simulated(self) -> bool:
+        """True for changes made by `pipeline simulate-changes`, which are not real data."""
+        return self.run is not None and self.run.source == SIMULATED_SOURCE
 
 
 class Invoice(Base):

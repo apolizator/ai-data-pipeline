@@ -85,3 +85,23 @@ def test_langchain_complete_joins_content_parts():
 
 def test_langchain_complete_plain_string():
     assert LangChainLLM(StubChatModel(reply=AIMessage(content="hi"))).complete("s", "u") == "hi"
+
+
+def test_langchain_provider_errors_become_llm_errors():
+    from pipeline.llm.base import LLMError
+
+    class Broken(StubChatModel):
+        def invoke(self, messages):
+            raise RuntimeError("quota exceeded")
+
+    with pytest.raises(LLMError, match="quota exceeded"):
+        LangChainLLM(Broken()).complete("s", "u")
+
+
+def test_langchain_unusable_structured_output_becomes_llm_error():
+    from pipeline.llm.base import LLMError
+
+    with pytest.raises(LLMError):
+        LangChainLLM(StubChatModel(structured={"name": None})).extract("t", Named, "i")
+    with pytest.raises(LLMError):
+        LangChainLLM(StubChatModel(structured=None)).extract("t", Named, "i")

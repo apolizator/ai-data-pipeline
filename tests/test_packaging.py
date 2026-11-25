@@ -31,3 +31,7 @@ def test_dockerfile_runs_the_api_as_non_root():
 def test_env_example_lists_every_setting():
     text = (ROOT / ".env.example").read_text()
     assert all(name.upper() in text for name in Settings.model_fields)
+
+
+def test_api_port_is_only_published_on_localhost():
+    assert load("docker-compose.yml")["services"]["api"]["ports"] == ["127.0.0.1:8000:8000"]

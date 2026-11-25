@@ -13,7 +13,7 @@ from pipeline.api.schemas import HealthOut
 from pipeline.config import Settings, get_settings
 from pipeline.db.models import Book, Invoice
 from pipeline.extraction.pdf import InvalidPDFError, NoTextLayerError
-from pipeline.llm.base import ConfigError, LLMClient, LLMUnavailableError
+from pipeline.llm.base import ConfigError, LLMClient, LLMError, LLMUnavailableError
 from pipeline.llm.factory import provider_label
 from pipeline.rag.retrievers import Retriever
 
@@ -44,6 +44,7 @@ def create_app(
         (NoTextLayerError, 400),
         (LLMUnavailableError, 503),
         (ConfigError, 503),
+        (LLMError, 502),
     ):
         app.add_exception_handler(error, _error(status_code))
 

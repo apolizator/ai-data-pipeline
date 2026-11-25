@@ -139,3 +139,33 @@ def test_cli_extract_folder_in_fake_mode(cli_env, monkeypatch):
 def test_cli_eval_extraction_needs_real_llm(cli_env):
     result = CliRunner().invoke(app, ["eval-extraction"])
     assert result.exit_code == 1 and "needs a real LLM" in result.output
+
+
+def test_long_model_strings_are_clipped_to_column_sizes(session):
+    data = load_expected("INV-2026-0101")
+    first = data.line_items[0].model_copy(update={"description": "D" * 600})
+    long = data.model_copy(
+        update={
+            "vendor_name": "V" * 300,
+            "invoice_number": "N" * 150,
+            "line_items": [first, *data.line_items[1:]],
+        }
+    )
+    invoice, _ = process_invoice(
+        session, "a.pdf", read_pdf("INV-2026-0101"), StubLLM(extract_result=long), EXPECTED
+    )
+    assert (len(invoice.vendor_name), len(invoice.invoice_number)) == (255, 100)
+    assert len(invoice.lines[0].description) == 500
+
+
+def test_cli_ask_reports_llm_failures(cli_env, monkeypatch):
+    from pipeline.llm.base import LLMError
+
+    class Failing(StubLLM):
+        def complete(self, system, user):
+            raise LLMError("The language model request failed: quota exceeded")
+
+    monkeypatch.setenv("HANDBOOK_DIR", str(INVOICES.parent / "handbook"))
+    monkeypatch.setattr("pipeline.cli.get_llm", lambda settings: Failing())
+    result = CliRunner().invoke(app, ["ask", "How many days do I have to return a book?"])
+    assert result.exit_code == 1 and "quota exceeded" in result.output

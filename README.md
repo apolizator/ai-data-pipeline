@@ -57,7 +57,7 @@ uv run pipeline ask "How many days do I have to return a book?"
 uv run pipeline serve                          # then open http://localhost:8000/docs
 ```
 
-`simulate-changes` exists because the practice site never changes. Its changes are labelled as a simulation and are not real price data. Other commands: `uv run pipeline search "poetry under 20 with 4 stars"`, `uv run pipeline export books --format xlsx`, `uv run pipeline init-db`.
+`simulate-changes` exists because the practice site never changes. It is a simulation, not real price data: its output and its Telegram alert say so, the bot and the API mark its changes as simulated, and it never counts as a full scan. Other commands: `uv run pipeline search "poetry under 20 with 4 stars"`, `uv run pipeline export books --format xlsx`, `uv run pipeline init-db`.
 
 > On macOS, if `uv run pipeline` fails with `No module named 'pipeline'`, the virtual environment's files were marked hidden and Python skipped them. Run `chflags -R nohidden .venv` once.
 
@@ -98,16 +98,16 @@ docker compose --profile telegram up -d           # also starts the Telegram bot
 docker compose exec api pipeline scrape --max-pages 2
 ```
 
-Settings come from `.env` if it exists. Compose sets `DATABASE_URL` to its PostgreSQL service, and the Chroma index lives in the `appdata` volume.
+Settings come from `.env` if it exists. Compose sets `DATABASE_URL` to its PostgreSQL service, and the Chroma index lives in the `appdata` volume. The API is published on 127.0.0.1 only: it has no authentication, so put an authenticating proxy in front of it before exposing it to a network.
 
 ## Design decisions
 
 - **Polite scraping.** robots.txt is checked once per host, requests are 1 s apart, retries back off on 429 and 5xx, and every request has a clear User-Agent.
-- **Snapshots and diffs.** Each run stores a snapshot and is compared with the previous state. A partial run (`--max-pages`, or failed pages) never reports books as removed, and books are only reported as new once a complete run exists, so a quick test run never floods the alerts.
+- **Snapshots and diffs.** Each run stores a snapshot and is compared with the previous state. A partial run (`--max-pages`, or failed pages) never reports books as removed, and books are only reported as new once a complete run exists, so a quick test run never floods the alerts. A crawl that finds no books, or far fewer than the last full scan, is stored as partial too, so a broken page never reports the whole catalog as removed.
 - **Validation and `needs_review`.** Extracted invoices are checked: line maths, sum of lines vs subtotal, subtotal + tax vs total, dates in the future. Any failed check flags the invoice for a human instead of trusting the model.
 - **Dedupe by file hash.** The same PDF uploaded twice returns the stored invoice without a second LLM call. The same invoice number from the same vendor in a different file is flagged as a possible duplicate.
 - **Structured questions go to the database.** "Poetry under £20 with 4 stars" becomes filters and a SQL query, so numbers are exact and never invented by a model.
-- **RAG answers only from the documents.** Answers cite their passages, and a question the documents don't cover gets "I don't know based on the provided documents."
+- **RAG answers only from the documents.** With an LLM, answers cite their passages, and a question the documents don't cover gets "I don't know based on the provided documents." Offline mode is a keyword fallback: it quotes the passage that contains most of the question's words and says "I don't know" otherwise, so it can still quote an unrelated passage when a question happens to use the handbook's own words.
 - **Provider-agnostic with an offline mode.** Gemini, OpenAI and Claude sit behind one interface, and the offline mode keeps the project runnable and testable without keys.
 - **Cost control.** One LLM call per document, temperature 0, retries with backoff, and structured output instead of free text.
 - **No telemetry.** Chroma's anonymous usage statistics are turned off.

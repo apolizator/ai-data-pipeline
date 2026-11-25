@@ -32,13 +32,18 @@ def _change_line(change: ChangeRecord | Change) -> str:
     return f"❌ {change.title} (removed)"
 
 
-def format_changes(changes: Sequence[ChangeRecord | Change], limit: int = 15) -> str:
+def format_changes(
+    changes: Sequence[ChangeRecord | Change], limit: int = 15, header: str | None = None
+) -> str:
     """One message, whatever the number of changes: lines are dropped, never the count."""
     total = len(changes)
-    lines = [_change_line(change) for change in changes[:limit]]
+    lines = [
+        _change_line(change) + (" (simulated)" if getattr(change, "simulated", False) else "")
+        for change in changes[:limit]
+    ]
     while True:
         hidden = total - len(lines)
-        parts = [f"{total} changes:", *lines]
+        parts = [*([header] if header else []), f"{total} changes:", *lines]
         if hidden:
             parts.append(f"…and {hidden} more")
         text = "\n".join(parts)

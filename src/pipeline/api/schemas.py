@@ -32,6 +32,7 @@ class ChangeOut(BaseModel):
     old_value: str | None
     new_value: str | None
     created_at: datetime
+    simulated: bool
 
 
 class InvoiceLineOut(BaseModel):

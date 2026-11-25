@@ -161,3 +161,34 @@ def test_cli_serve_runs_uvicorn_with_the_app(cli_env, monkeypatch):
     result = CliRunner().invoke(app, ["serve", "--host", "0.0.0.0", "--port", "9000"])
     assert result.exit_code == 0, result.output
     assert calls == {"host": "0.0.0.0", "port": 9000}
+
+
+class FailingLLM:
+    supports_generation = True
+
+    def extract(self, text, schema, instructions):
+        from pipeline.llm.base import LLMError
+
+        raise LLMError("The language model request failed: quota exceeded")
+
+    def complete(self, system, user):
+        from pipeline.llm.base import LLMError
+
+        raise LLMError("The language model request failed: quota exceeded")
+
+
+def test_llm_failures_are_502_with_a_message(settings):
+    s = settings.model_copy(update={"handbook_dir": HANDBOOK, "invoice_fixtures_dir": EXPECTED})
+    with TestClient(create_app(s, llm=FailingLLM())) as c:
+        r = upload(c, make_text_pdf("Invoice X-1"))
+        assert r.status_code == 502 and "quota exceeded" in r.json()["detail"]
+        assert c.post("/ask", json={"question": RETURN_QUESTION}).status_code == 502
+
+
+def test_changes_say_when_they_are_simulated(client, settings):
+    with open_db(settings)() as session:
+        apply_run(
+            session, [rec("p1", "9.00"), rec("p2", "25.00"), rec("h1", "8.00")], "simulated", False
+        )
+    (change,) = client.get("/changes").json()
+    assert change["upc"] == "p1" and change["simulated"] is True

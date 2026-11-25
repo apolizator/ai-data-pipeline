@@ -13,6 +13,7 @@ from pipeline.catalog.changes import ChangeRecord, perturb_records
 from pipeline.catalog.search import list_categories, parse_query, search_books
 from pipeline.catalog.store import apply_run, load_current_records
 from pipeline.config import Settings, get_settings
+from pipeline.db.models import SIMULATED_SOURCE
 from pipeline.db.session import open_db
 from pipeline.export.tables import (
     BOOK_COLUMNS,
@@ -25,7 +26,7 @@ from pipeline.export.tables import (
 from pipeline.extraction.pdf import InvalidPDFError, NoTextLayerError
 from pipeline.extraction.schemas import InvoiceData
 from pipeline.extraction.service import compare_invoices, extract_invoice, process_invoice
-from pipeline.llm.base import ConfigError, LLMClient, LLMUnavailableError
+from pipeline.llm.base import ConfigError, LLMClient, LLMError, LLMUnavailableError
 from pipeline.llm.factory import get_embeddings, get_llm
 from pipeline.rag.answer import answer_question
 from pipeline.rag.chunks import load_chunks
@@ -71,7 +72,12 @@ def _print_changes(changes: list[ChangeRecord], limit: int = 10) -> None:
         typer.echo(f"  ...and {len(changes) - limit} more")
 
 
-def _send_alert(notify: bool, settings: Settings, changes: list[ChangeRecord]) -> None:
+SIMULATION_HEADER = "🧪 Simulation, not real price data"
+
+
+def _send_alert(
+    notify: bool, settings: Settings, changes: list[ChangeRecord], header: str | None = None
+) -> None:
     if not notify:
         return
     notifier = notifier_from_settings(settings)
@@ -79,7 +85,7 @@ def _send_alert(notify: bool, settings: Settings, changes: list[ChangeRecord]) -
         typer.echo("Telegram not configured; skipping alert")
     elif not changes:
         typer.echo("No changes; no alert sent.")
-    elif notify_changes(notifier, changes):
+    elif notify_changes(notifier, changes, header):
         typer.echo("Alert sent to Telegram.")
     else:
         typer.echo("The Telegram alert could not be sent (see the log).")
@@ -105,6 +111,8 @@ def scrape(
     typer.echo(f"Run #{run.run_id}: {run.items} books ({status}), {len(run.changes)} changes")
     if run.errors:
         typer.echo(f"  {len(run.errors)} book pages could not be fetched")
+    if run.note:
+        typer.echo(f"  {run.note}")
     _print_changes(run.changes)
     _send_alert(notify, settings, run.changes)
 
@@ -122,13 +130,15 @@ def simulate_changes(
         if not records:
             typer.echo("No books yet. Run `pipeline scrape` first.")
             raise typer.Exit(1)
+        # Never stored as complete: a simulation must not become the baseline for
+        # "new" or "removed" books.
         perturbed = perturb_records(records, min(count, len(records)), seed)
-        run = apply_run(session, perturbed, source="simulated", complete=True)
+        run = apply_run(session, perturbed, source=SIMULATED_SOURCE, complete=False)
     typer.echo(
         f"Simulated run #{run.run_id}: {len(run.changes)} changes (simulation, not real price data)"
     )
     _print_changes(run.changes)
-    _send_alert(notify, settings, run.changes)
+    _send_alert(notify, settings, run.changes, SIMULATION_HEADER)
 
 
 def _llm_or_exit(settings: Settings) -> LLMClient:
@@ -210,7 +220,11 @@ def search(
     settings = get_settings()
     llm = _llm_or_exit(settings)
     with open_db(settings)() as session:
-        filters = parse_query(query, llm, list_categories(session))
+        try:
+            filters = parse_query(query, llm, list_categories(session))
+        except LLMError as exc:
+            typer.echo(str(exc))
+            raise typer.Exit(1) from exc
         books = search_books(session, filters)
     if not books:
         typer.echo("No books match.")
@@ -250,7 +264,11 @@ def ask(
     except ConfigError as exc:
         typer.echo(str(exc))
         raise typer.Exit(1) from exc
-    answer = answer_question(question, retriever, llm)
+    try:
+        answer = answer_question(question, retriever, llm)
+    except LLMError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(1) from exc
     typer.echo(answer.answer)
     if answer.sources:
         typer.echo("Sources:")

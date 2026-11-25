@@ -191,3 +191,38 @@ def test_logging_setup_hides_request_urls_with_the_token():
 
     configure_logging()
     assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
+
+
+SORRY = "Sorry, something went wrong. Please try again."
+
+
+def test_unexpected_errors_get_a_polite_reply(handlers):
+    class BrokenRetriever:
+        def retrieve(self, question, k=4):
+            raise RuntimeError("index corrupted")
+
+    h = Handlers(handlers.settings, llm=FakeLLM(), retriever=BrokenRetriever())
+    update = make_update(1, "How many days do I have to return a book?")
+    asyncio.run(h.text(update, SimpleNamespace(args=None)))
+    assert update.message.replies == [SORRY]
+
+
+def test_document_download_failure_gets_a_reply(handlers):
+    class Document:
+        file_size = 10
+        file_name = "x.pdf"
+
+        async def get_file(self):
+            raise RuntimeError("network down")
+
+    update = make_update(1)
+    update.message.document = Document()
+    asyncio.run(handlers.document(update, SimpleNamespace(args=None)))
+    assert update.message.replies == [SORRY]
+
+
+def test_bot_changes_mark_simulated_ones(handlers, session):
+    apply_run(session, [rec("p1", "9.00", category="Poetry")], "simulated", False)
+    update = make_update(1)
+    asyncio.run(handlers.changes(update, SimpleNamespace(args=[])))
+    assert "📉 Book p1: £12.00 → £9.00 (simulated)" in update.message.replies[0]

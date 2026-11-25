@@ -17,7 +17,7 @@ STOPWORDS = frozenset(
     (  # noqa: SIM905 - one readable string is easier to edit than a 60-item list
         "a an the is are was were be to of in on for and or what which who how do does did i "
         "you we my our your it this that with can have has many much any there at by from as "
-        "if about when where why me"
+        "if about when where why me get"
     ).split()
 )
 
@@ -35,10 +35,12 @@ class Retriever(Protocol):
 def _stem(token: str) -> str:
     if len(token) <= 3:
         return token
-    if token.endswith("ing"):
-        return token[:-3]
-    if token.endswith("ed"):
-        return token[:-2]
+    for suffix in ("ing", "ed"):
+        if token.endswith(suffix):
+            stem = token[: -len(suffix)]
+            if len(stem) >= 3 and stem[-1] == stem[-2] and stem[-1] not in "lsz":
+                stem = stem[:-1]  # shipping -> shipp -> ship
+            return stem
     if token.endswith("s") and not token.endswith("ss"):
         return token[:-1]
     return token

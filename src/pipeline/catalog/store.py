@@ -18,6 +18,7 @@ class RunResult:
     complete: bool
     changes: list[ChangeRecord]
     errors: list[str] = field(default_factory=list)  # detail pages that failed to load
+    note: str | None = None  # why a crawl that looked complete was stored as partial
 
 
 def _snap(record: BookRecord) -> Snap:
@@ -43,6 +44,23 @@ def _previous_state(session: Session) -> tuple[dict[str, Snap] | None, bool]:
     ).all()
     state = {snap.upc: Snap(snap.upc, title, snap.price, snap.stock_count) for snap, title in rows}
     return state, bool(complete_ids)
+
+
+SHRINK_LIMIT = 0.9
+
+
+def looks_complete(session: Session, items: int) -> bool:
+    """A "complete" crawl with no books, or far fewer than the last complete run, is far
+    more likely a broken page than a catalog that really shrank."""
+    if items == 0:
+        return False
+    last = session.scalar(
+        select(ScrapeRun.items_count)
+        .where(ScrapeRun.complete)
+        .order_by(ScrapeRun.id.desc())
+        .limit(1)
+    )
+    return last is None or items >= SHRINK_LIMIT * last
 
 
 def _upsert_books(session: Session, records: Sequence[BookRecord]) -> None:

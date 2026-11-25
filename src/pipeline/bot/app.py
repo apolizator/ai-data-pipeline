@@ -21,7 +21,7 @@ from pipeline.config import Settings
 from pipeline.db.session import open_db
 from pipeline.extraction.pdf import InvalidPDFError, NoTextLayerError
 from pipeline.extraction.service import process_invoice
-from pipeline.llm.base import ConfigError, LLMClient, LLMUnavailableError
+from pipeline.llm.base import ConfigError, LLMClient, LLMError, LLMUnavailableError
 from pipeline.llm.factory import get_llm
 from pipeline.rag.answer import answer_question
 from pipeline.rag.retrievers import Retriever, build_retriever
@@ -35,7 +35,8 @@ HELP = """Commands:
 Send an invoice PDF to extract and check it.
 Any other message is treated as a question."""
 
-USER_ERRORS = (InvalidPDFError, NoTextLayerError, LLMUnavailableError, ConfigError)
+USER_ERRORS = (InvalidPDFError, NoTextLayerError, LLMUnavailableError, ConfigError, LLMError)
+SORRY = "Sorry, something went wrong. Please try again."
 
 
 class Handlers:
@@ -80,6 +81,9 @@ class Handlers:
             text = await asyncio.to_thread(work, *args)
         except USER_ERRORS as exc:
             text = str(exc)
+        except Exception:
+            log.exception("Bot request failed")
+            text = SORRY
         await update.effective_message.reply_text(text)
 
     async def help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -122,8 +126,13 @@ class Handlers:
                 f"File is larger than {self.settings.max_upload_mb} MB."
             )
             return
-        telegram_file = await document.get_file()
-        data = bytes(await telegram_file.download_as_bytearray())
+        try:
+            telegram_file = await document.get_file()
+            data = bytes(await telegram_file.download_as_bytearray())
+        except Exception:
+            log.exception("Could not download the document")
+            await update.effective_message.reply_text(SORRY)
+            return
         await self._reply_with(update, self._invoice, document.file_name or "invoice.pdf", data)
 
     def _search(self, query: str) -> str:

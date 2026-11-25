@@ -92,3 +92,42 @@ def test_cli_scrape_uses_the_job_and_notify_flag(cli_env, monkeypatch):
     assert r.exit_code == 0, r.output
     assert "Run #1: 3 books (complete), 0 changes" in r.output
     assert "Telegram not configured; skipping alert" in r.output
+
+
+def test_simulation_after_a_partial_scrape_does_not_flood_new(cli_env, monkeypatch):  # RF 1
+    monkeypatch.setattr("pipeline.cli.PoliteFetcher", lambda *args, **kwargs: FakeFetcher(site_v1))
+    runner = CliRunner()
+    assert runner.invoke(app, ["scrape", "--max-pages", "1"]).exit_code == 0
+    assert (
+        "2 changes"
+        in runner.invoke(app, ["simulate-changes", "--count", "2", "--seed", "1"]).output
+    )
+    full = runner.invoke(app, ["scrape"])
+    assert "Run #3: 3 books (complete), 2 changes" in full.output, full.output
+
+
+def test_empty_crawl_after_full_run_is_partial_and_sends_nothing(session_factory):  # RF 1
+    n = RecordingNotifier()
+    run_scrape_job(session_factory, FakeFetcher(site_v1), START, n)
+    run = run_scrape_job(
+        session_factory, FakeFetcher({START: make_listing_html([], None)}), START, n
+    )
+    assert not run.complete and run.note and n.sent == []
+    run_scrape_job(session_factory, FakeFetcher(site_v1), START, n)
+    assert n.sent == []
+
+
+def test_much_smaller_crawl_is_treated_as_partial(session_factory):  # RF 1
+    n = RecordingNotifier()
+    run_scrape_job(session_factory, FakeFetcher(site_v1), START, n)
+    smaller = site_v1 | {START: make_listing_html(["a/index.html", "b/index.html"], None)}
+    run = run_scrape_job(session_factory, FakeFetcher(smaller), START, n)
+    assert not run.complete and n.sent == []
+
+
+def test_simulated_alert_is_labelled(cli_env, session, monkeypatch):
+    apply_run(session, [rec(str(i)) for i in range(5)], "test", True)
+    n = RecordingNotifier()
+    monkeypatch.setattr("pipeline.cli.notifier_from_settings", lambda settings: n)
+    r = CliRunner().invoke(app, ["simulate-changes", "--count", "2", "--seed", "1", "--notify"])
+    assert r.exit_code == 0 and n.sent[0].startswith("🧪 Simulation, not real price data")

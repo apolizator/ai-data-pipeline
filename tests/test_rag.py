@@ -39,7 +39,7 @@ def test_load_chunks_has_sources_and_pages():
 
 def test_tokenize_drops_stopwords_and_stems():
     assert tokenize("How many days do I have for the returns?") == ["day", "return"]
-    assert tokenize("Shipping was shipped, address") == ["shipp", "shipp", "address"]
+    assert tokenize("Shipping was shipped, address") == ["ship", "ship", "address"]
 
 
 def test_keyword_retriever_finds_returns_policy(kw):
@@ -108,3 +108,30 @@ def test_cli_ingest_and_ask_in_keyword_mode(cli_env, monkeypatch):
     ask = CliRunner().invoke(app, ["ask", RETURN_QUESTION])
     assert ask.exit_code == 0, ask.output
     assert "Sources:\n- returns-policy.pdf p.1" in ask.output and "(mode: extractive)" in ask.output
+
+
+def test_offtopic_question_sharing_one_word_says_dont_know(kw):  # Review Focus 4
+    a = answer_question("Can I pay with Bitcoin?", kw, FakeLLM())
+    assert (a.mode, a.answer, a.sources) == ("no_answer", NO_ANSWER_TEXT, [])
+
+
+def test_multi_part_question_is_answered_from_the_right_guide(kw):
+    question = "How long does standard shipping take and when is it free?"
+    a = answer_question(question, kw, FakeLLM())
+    assert a.mode == "extractive" and a.sources[0].source == "shipping-guide.pdf"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "I don’t know based on the provided documents.",
+        "I do not know based on the provided documents.",
+    ],
+)
+def test_no_answer_variants_on_the_llm_path(kw, reply):  # Review Focus 4
+    a = answer_question("How long is shipping?", kw, StubLLM(complete_result=reply))
+    assert (a.mode, a.answer, a.sources) == ("no_answer", NO_ANSWER_TEXT, [])
+
+
+def test_tokenize_get_is_a_stopword():
+    assert tokenize("When do suppliers get paid?") == ["supplier", "paid"]

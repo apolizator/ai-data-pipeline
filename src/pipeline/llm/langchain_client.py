@@ -2,6 +2,12 @@
 
 from langchain_core.language_models.chat_models import BaseChatModel
 
+from pipeline.llm.base import LLMError
+
+
+def _failed(exc: Exception) -> LLMError:
+    return LLMError(f"The language model request failed: {str(exc)[:300]}")
+
 
 class LangChainLLM:
     supports_generation = True
@@ -10,17 +16,23 @@ class LangChainLLM:
         self.model = model
 
     def extract(self, text, schema, instructions):
-        result = self.model.with_structured_output(schema).invoke(
-            [("system", instructions), ("human", text)]
-        )
-        if isinstance(result, dict):
-            result = schema.model_validate(result)
+        try:
+            result = self.model.with_structured_output(schema).invoke(
+                [("system", instructions), ("human", text)]
+            )
+            if isinstance(result, dict):
+                result = schema.model_validate(result)
+        except Exception as exc:  # provider errors and output that fails the schema
+            raise _failed(exc) from exc
         if result is None:
-            raise ValueError("The model returned no structured output.")
+            raise LLMError("The language model returned no structured output.")
         return result
 
     def complete(self, system, user):
-        message = self.model.invoke([("system", system), ("human", user)])
+        try:
+            message = self.model.invoke([("system", system), ("human", user)])
+        except Exception as exc:
+            raise _failed(exc) from exc
         content = message.content
         if isinstance(content, str):
             return content

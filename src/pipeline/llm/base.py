@@ -15,6 +15,10 @@ class LLMUnavailableError(RuntimeError):
     """No real LLM is configured, so this feature can't run."""
 
 
+class LLMError(RuntimeError):
+    """The model call failed (network, quota, bad key) or returned unusable output."""
+
+
 class LLMClient(Protocol):
     supports_generation: bool
 

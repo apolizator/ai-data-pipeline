@@ -85,25 +85,26 @@ def process_invoice(
 
     result = extract_invoice(pdf_bytes, llm, fixtures_dir)
     data = result.data
-    vendor = data.vendor_name.strip()
+    vendor = data.vendor_name.strip()[:255]
+    number = data.invoice_number[:100]
     reasons = list(result.review_reasons)
     same_number = session.scalar(
         select(Invoice).where(
             func.lower(Invoice.vendor_name) == vendor.lower(),
-            Invoice.invoice_number == data.invoice_number,
+            Invoice.invoice_number == number,
         )
     )
     if same_number is not None:
         reasons.append(
-            f"Possible duplicate: invoice {data.invoice_number} from {vendor} "
+            f"Possible duplicate: invoice {number} from {vendor} "
             f"already recorded (id {same_number.id})"
         )
 
     invoice = Invoice(
-        file_name=file_name,
+        file_name=file_name[:255],
         file_sha256=digest,
         vendor_name=vendor,
-        invoice_number=data.invoice_number,
+        invoice_number=number,
         invoice_date=date.fromisoformat(data.invoice_date),
         currency=data.currency,
         subtotal=_money(data.subtotal),
@@ -114,7 +115,7 @@ def process_invoice(
         extraction_source=result.source,
         lines=[
             InvoiceLine(
-                description=line.description,
+                description=line.description[:500],
                 quantity=Decimal(str(round(line.quantity, 3))),
                 unit_price=_money(line.unit_price),
                 amount=_money(line.amount),
