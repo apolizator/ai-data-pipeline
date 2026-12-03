@@ -74,7 +74,7 @@ Then:
 
 ```bash
 uv run pipeline ingest              # embeds the handbook into a local Chroma index
-uv run pipeline eval-extraction     # compares LLM extraction with the known answers (expect 4/4)
+uv run pipeline eval-extraction     # compares LLM extraction with the known answers for the 4 sample invoices
 uv run pipeline ask "How much is standard delivery?"
 ```
 
